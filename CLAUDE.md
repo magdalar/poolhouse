@@ -33,17 +33,6 @@ The script builds `tests/Dockerfile` (image `poolhouse-tests`) and runs it with 
 - `blueprints/README.md` lists every blueprint. Add a row when you add a blueprint, and remove one when you remove a blueprint.
 - `tests/`: one `test_<name>.py` per blueprint, with shared fixtures in `tests/conftest.py`.
 
-## Calendar toggle architecture
-
-The calendar toggle is split across two blueprints that must stay consistent with each other:
-
-- **Dispatcher** (`calendar_toggle_dispatcher.yaml`, automation): triggers on the calendar's `start` and `end` and on `homeassistant` `start`. For calendar triggers it forwards `trigger.calendar_event` to the handler script through `script.turn_on` with `variables: {trigger_id, event}`. On startup it waits `startup_delay`, then calls `calendar.get_events` (duration 1s) to find events that are active now. It re-dispatches them with `trigger_id: startup`, skipping any event that started after `startup_ts`, because its own `start` trigger already handled it.
-- **Handler** (`calendar_toggle_handler.yaml`, script, `mode: parallel`, `max: 20`): all decision logic for one event. It computes everything up front in a single `variables` block (`act`, `proceed_on_timeout`, `timeout_s`, `is_delayed_end`, and so on), then runs the steps in order: validation `stop`s, an optional `wait_template`, a gate on `wait.completed`, and finally `{{ domain }}.{{ act }}`. Waits run inside the script, so reloading the Dispatcher does not cancel them.
-
-Calendar event fields: **Location** is the target `entity_id`, and the domain is taken from it. **Summary** may carry a case-sensitive `Start:` or `End:` prefix. **Description** sets an optional wait condition. The "Timing at the end of the window" table in its spec is the source of truth for what happens on timeout. Toggleable `Start:` events and plain toggleable events time out 2s before the event ends, to avoid racing the `end` trigger.
-
-On `startup` the handler ignores the motion lookback, because `last_changed` is reset at boot. It also skips scenes and scripts unless `rerun_scenes_on_startup` is enabled.
-
 ## HA template gotchas
 
 - **There is no `from_yaml` filter in HA.** The Description is parsed by a hand-written Jinja loop that splits each line on the first `:` and strips quotes. Any Description containing `:` is treated as key/value lines. Otherwise it is read as `entity_id` or `!entity_id` shorthand.
