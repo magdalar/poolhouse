@@ -2,7 +2,7 @@
 
 Each test calls the handler directly with a fake calendar event, the way the
 Dispatcher does, and checks the resulting entity state. See
-blueprints/README.md for the behaviour being specified here.
+blueprints/calendar_toggle.md for the behaviour being specified here.
 """
 
 from __future__ import annotations
