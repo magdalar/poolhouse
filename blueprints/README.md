@@ -1,16 +1,37 @@
 # Blueprints
 
-Home Assistant blueprints for the PoolHouse. To install one, use Settings →
-Automations & scenes → Blueprints → Import blueprint, or copy the YAML file to
-`config/blueprints/<automation|script>/<folder>/`. Then create an automation or a
-script from it.
+Home Assistant blueprints for the PoolHouse.
 
-| Blueprint | Type | What it does | Docs |
-| :--- | :--- | :--- | :--- |
-| [Calendar Toggle: Dispatcher](calendar_toggle_dispatcher.yaml) | automation | Hands calendar event starts and ends to the Handler, and recovers active events after a restart. | [calendar_toggle.md](calendar_toggle.md) |
-| [Calendar Toggle: Event Handler](calendar_toggle_handler.yaml) | script | Turns the entity in an event's Location on or off, optionally waiting on a sensor named in the Description. | [calendar_toggle.md](calendar_toggle.md) |
-| [Gitea: Pull Request Notifications](gitea_pr_notify.yaml) | automation | Sends a notification, with a link, when a Gitea pull request is opened, needs your review, is reviewed or commented on, or is merged or closed. | [gitea_pr_notify.md](gitea_pr_notify.md) |
-| [Play Last Audiobook](scripts/play_last_audiobook.yaml) | script | Plays the most recently played Audiobookshelf book on a Music Assistant speaker, with a spoken fallback if none is found. | its blueprint description |
+- [Calendar Toggle](#calendar-toggle)
+- [Gitea: Pull Request Notifications](#gitea-pull-request-notifications)
+- [Play Last Audiobook](#play-last-audiobook)
 
-The two Calendar Toggle blueprints work as a pair: create the Handler script
-first, then the Dispatcher automation that points at it.
+To install a blueprint, use Settings → Automations & scenes → Blueprints → Import
+blueprint, or copy its YAML file to `config/blueprints/<automation|script>/<folder>/`.
+Then create an automation or a script from it.
+
+## Calendar Toggle
+
+Uses a Home Assistant calendar as a scheduler: each event turns the entity named in
+its Location on or off, optionally waiting on a sensor named in its Description. It
+recovers active events after a restart. It's a pair of blueprints: the
+[Dispatcher](calendar_toggle_dispatcher.yaml) automation and the
+[Event Handler](calendar_toggle_handler.yaml) script.
+
+Setup, event syntax and examples: [calendar_toggle.md](calendar_toggle.md).
+
+## Gitea: Pull Request Notifications
+
+An [automation](gitea_pr_notify.yaml) that takes Gitea's pull request webhooks and
+sends the events you pick (review requested, changes requested, comments, merges
+and others) to a notify action, with a link to the pull request.
+
+Setup and the list of events: [gitea_pr_notify.md](gitea_pr_notify.md).
+
+## Play Last Audiobook
+
+A [script](scripts/play_last_audiobook.yaml) that resumes a person's most recent
+Audiobookshelf book on a Music Assistant speaker, and says so out loud when there's
+nothing to play.
+
+Setup, including the REST command: [scripts/play_last_audiobook.md](scripts/play_last_audiobook.md).
