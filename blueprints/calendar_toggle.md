@@ -201,3 +201,12 @@ After a restart, the Dispatcher waits the configured **startup delay** (default 
    * Because the work runs in the Handler script, reloading or disabling the Dispatcher does not cancel in-flight waits. Restart Home Assistant or stop the script to cancel them.
 9. **Single `wait_entity` Per Event:**
    * Each calendar entry supports monitoring one `wait_entity` in its Description. To gate an event on multiple motion sensors simultaneously, create a Home Assistant **Group Binary Sensor Helper** combining those sensors and reference the group's `entity_id` in the calendar Description.
+
+---
+
+## Implementation Notes
+
+For changing the blueprints. The two must stay consistent with each other:
+
+- **Dispatcher** (`calendar_toggle_dispatcher.yaml`, automation): triggers on the calendar's `start` and `end` and on `homeassistant` `start`. For calendar triggers it forwards `trigger.calendar_event` to the handler script through `script.turn_on` with `variables: {trigger_id, event}`. On startup it waits `startup_delay`, then calls `calendar.get_events` (duration 1s) to find events that are active now. It re-dispatches them with `trigger_id: startup`, skipping any event that started after `startup_ts`, because its own `start` trigger already handled it.
+- **Handler** (`calendar_toggle_handler.yaml`, script, `mode: parallel`, `max: 20`): all decision logic for one event. It computes everything up front in a single `variables` block (`act`, `proceed_on_timeout`, `timeout_s`, `is_delayed_end`, and so on), then runs the steps in order: validation `stop`s, an optional `wait_template`, a gate on `wait.completed`, and finally `{{ domain }}.{{ act }}`. Waits run inside the script, so reloading the Dispatcher does not cancel them.
