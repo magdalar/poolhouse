@@ -1,0 +1,182 @@
+blueprint:
+  name: "Gitea: Pull Request Notifications"
+  domain: automation
+  description: >-
+    Sends a notification when a Gitea pull request is opened, asks for your
+    review, gets reviewed or commented on, or is merged or closed. Gitea posts
+    to a Home Assistant webhook; pick which events notify you and send them to
+    any notify action (the companion app, Pushover, ...). Each notification
+    links to the pull request. Setup: gitea_pr_notify.md next to this file.
+  source_url: https://github.com/magdalar/poolhouse/blob/main/blueprints/gitea_pr_notify.yaml
+  input:
+    webhook_id:
+      name: Webhook ID
+      description: >-
+        Gitea posts to https://<your HA>/api/webhook/<this ID>. Anyone who
+        knows the ID can send notifications, so make it long and random.
+      selector:
+        text:
+    local_only:
+      name: Local network only
+      description: >-
+        Accept the webhook only from your local network. Turn it off if Gitea
+        reaches Home Assistant through Nabu Casa or another public address.
+      default: true
+      selector:
+        boolean:
+    notify_action:
+      name: Notify action
+      description: >-
+        The action that sends the notification, e.g.
+        notify.mobile_app_my_phone or notify.pushover. It gets a title, a
+        message and data with the pull request's link.
+      selector:
+        text:
+    events:
+      name: Events
+      description: >-
+        Which events notify you. A pull request opened with you as reviewer
+        sends both "Opened" and "Review requested", so pick one of the two if
+        you don't want two notifications.
+      default:
+        - review_requested
+        - changes_requested
+        - comment
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Opened or reopened
+              value: opened
+            - label: Review requested
+              value: review_requested
+            - label: Approved
+              value: approved
+            - label: Changes requested
+              value: changes_requested
+            - label: Reviewed with comments only
+              value: review_comment
+            - label: Comment
+              value: comment
+            - label: Merged
+              value: merged
+            - label: Closed without merging
+              value: closed
+    reviewer:
+      name: Only review requests for
+      description: >-
+        Gitea user name. If set, "Review requested" only notifies when this
+        user is asked to review. Empty: every review request.
+      default: ""
+      selector:
+        text:
+    ignore_senders:
+      name: Ignore events by
+      description: >-
+        Gitea user names, comma-separated, whose own actions never notify,
+        usually yourself so your own comments and merges stay quiet.
+      default: ""
+      selector:
+        text:
+    repositories:
+      name: Repositories
+      description: >-
+        Only these repositories, as owner/name, comma-separated. Empty: every
+        repository that sends to the webhook.
+      default: ""
+      selector:
+        text:
+    extra_data:
+      name: Extra notification data
+      description: >-
+        Merged into the notification's data, e.g. {"priority": 1} for
+        Pushover or {"channel": "Gitea"} for the Android companion app.
+      default: {}
+      selector:
+        object:
+
+mode: queued
+max: 20
+
+triggers:
+  - trigger: webhook
+    webhook_id: !input webhook_id
+    allowed_methods:
+      - POST
+    local_only: !input local_only
+
+variables:
+  notify_action: !input notify_action
+  events: !input events
+  reviewer: !input reviewer
+  ignore_senders: !input ignore_senders
+  repositories: !input repositories
+  extra_data: !input extra_data
+  p: "{{ trigger.json | default({}) }}"
+  # What happened, by the payload's shape: Gitea's event header isn't passed on.
+  kind: >-
+    {% set a = p.action | default('') %}
+    {% if p.comment is defined %}
+      {{ 'comment' if p.is_pull | default(false) and a == 'created' else 'other' }}
+    {% elif p.pull_request is not defined or p.pull_request is none %}
+      other
+    {% elif a == 'reviewed' %}
+      {{ {'pull_request_review_approved': 'approved',
+          'pull_request_review_rejected': 'changes_requested',
+          'pull_request_review_comment': 'review_comment'}.get(p.review.type | default(''), 'other') }}
+    {% elif a == 'closed' %}
+      {{ 'merged' if p.pull_request.merged | default(false) else 'closed' }}
+    {% elif a in ['opened', 'reopened'] %}
+      opened
+    {% elif a == 'review_requested' %}
+      review_requested
+    {% else %}
+      other
+    {% endif %}
+  repo: "{{ p.repository.full_name | default('') }}"
+  sender: "{{ p.sender.login | default('') }}"
+  requested: "{{ p.requested_reviewer.login | default('') if p.requested_reviewer is mapping else '' }}"
+  pr: "{{ p.issue if kind == 'comment' else p.pull_request | default({}) }}"
+  number: "{{ pr.number | default(p.number | default('')) }}"
+  pr_title: "{{ pr.title | default('') }}"
+  url: "{{ p.comment.html_url if kind == 'comment' else pr.html_url | default('') }}"
+  ignored: >-
+    {{ (ignore_senders | lower | replace(' ', '')).split(',') | reject('eq', '') | list }}
+  repo_list: >-
+    {{ (repositories | lower | replace(' ', '')).split(',') | reject('eq', '') | list }}
+  heading: >-
+    {{ {'opened': 'Opened' if p.action == 'opened' else 'Reopened',
+        'review_requested': 'Review requested',
+        'approved': 'Approved',
+        'changes_requested': 'Changes requested',
+        'review_comment': 'Reviewed',
+        'comment': 'Comment',
+        'merged': 'Merged',
+        'closed': 'Closed'}.get(kind, kind) }}
+  detail: >-
+    {% if kind == 'comment' %}{{ p.comment.body | default('') }}
+    {% elif kind in ['approved', 'changes_requested', 'review_comment'] %}{{ p.review.content | default('') }}
+    {% elif kind == 'review_requested' %}Asked {{ requested }} to review.
+    {% else %}{% endif %}
+  message: >-
+    {% set d = detail | trim | replace('\r', '') %}
+    {{ sender }}: {{ pr_title }}{{ '\n' ~ (d | truncate(200)) if d else '' }}
+
+conditions:
+  - "{{ kind in events }}"
+  - "{{ not repositories | trim or repo | lower in repo_list }}"
+  - "{{ sender | lower not in ignored }}"
+  - "{{ kind != 'review_requested' or not reviewer | trim or requested | lower == reviewer | trim | lower }}"
+
+actions:
+  - action: "{{ notify_action }}"
+    data:
+      title: "{{ heading }} · {{ repo }}#{{ number }}"
+      message: "{{ message }}"
+      data: >-
+        {{ dict({'url': url,
+                 'clickAction': url,
+                 'url_title': 'Open pull request',
+                 'tag': 'gitea-' ~ repo ~ '-' ~ number,
+                 'group': 'gitea'}, **extra_data) }}
+    continue_on_error: true
